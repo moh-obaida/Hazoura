@@ -1,0 +1,15 @@
+{
+  "name": "hazoura",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "serve": "node tools/serve.mjs",
+    "validate": "node tools/validate-questions.mjs",
+    "stamp": "node tools/version.mjs",
+    "test": "node --test tests/unit.test.mjs && node tools/version.mjs --check",
+    "test:e2e": "node tests/e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.0"
+  }
+}

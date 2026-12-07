@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>حزورة: سؤال وراء سؤال</title>
+  <meta name="description" content="حزازير وألغاز ومعلومات عامة للعائلة، بطاقة بعد بطاقة. بلا حساب ولا إعلانات، وتعمل دون اتصال.">
+  <meta name="theme-color" content="#f1f2f5">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="preload" href="./assets/fonts/plex-arabic-regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./assets/fonts/plex-arabic-bold.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    // Applies the saved appearance before the first paint, so nothing flashes.
+    try {
+      var s = JSON.parse(localStorage.getItem('hazoura:settings')) || {};
+      if (s.mode === 'light' || s.mode === 'dark') document.documentElement.dataset.mode = s.mode;
+      if (s.text === 'large') document.documentElement.dataset.text = 'large';
+    } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="./styles/main.css">
+  <link rel="modulepreload" href="./scripts/questions.js">
+  <link rel="modulepreload" href="./scripts/storage.js">
+  <script type="module" src="./scripts/app.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="top">
+      <h1 class="wordmark">حزورة</h1>
+      <div class="top-actions">
+        <button class="quiet" type="button" id="open-favorites" aria-haspopup="dialog">المفضلة</button>
+        <button class="quiet icon-only" type="button" id="open-settings" aria-haspopup="dialog" aria-label="الإعدادات">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="table">
+      <div class="category">
+        <label class="visually-hidden" for="category">القسم</label>
+        <select id="category">
+          <option value="all">جميع الحزازير</option>
+        </select>
+      </div>
+
+      <div class="deck">
+        <article class="card" id="card" aria-busy="true">
+          <button class="heart" type="button" id="favorite" aria-pressed="false" aria-label="احفظ في المفضلة" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3S3.5 15.4 3.5 9.2A4.7 4.7 0 0 1 12 6.4a4.7 4.7 0 0 1 8.5 2.8c0 6.2-8.5 11.1-8.5 11.1Z"/></svg>
+          </button>
+          <div class="face" id="face" aria-live="polite" aria-atomic="true">
+            <p class="question" id="question"></p>
+            <div class="answer" id="answer" hidden>
+              <p class="answer-text" id="answer-text"></p>
+              <p class="explanation" id="explanation" hidden></p>
+              <p class="source" id="source" hidden></p>
+            </div>
+          </div>
+          <p class="card-foot"><span id="card-category"></span><span id="card-difficulty"></span></p>
+          <noscript>
+            <p class="question">ما الشيء الذي كلما أخذت منه كبر؟</p>
+            <details><summary>اكشف الإجابة</summary><p class="answer-text">الحفرة</p></details>
+            <p>لعرض بقية الحزازير فعّل JavaScript في متصفحك.</p>
+          </noscript>
+        </article>
+      </div>
+
+      <div class="controls">
+        <div class="bar">
+          <button class="button round" type="button" id="previous" aria-label="الحزورة السابقة" title="السابقة" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+          </button>
+          <button class="button primary reveal" type="button" id="reveal" aria-controls="answer" aria-expanded="false" disabled>اكشف الإجابة</button>
+          <button class="button round" type="button" id="next" aria-label="الحزورة التالية" title="التالية" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <div class="update" id="update" role="status" hidden>
+      <span>يتوفر تحديث جديد.</span>
+      <button class="button" type="button" id="apply-update">حدّث الآن</button>
+    </div>
+  </div>
+
+  <dialog class="sheet" id="settings" aria-labelledby="settings-title">
+    <div class="sheet-head">
+      <h2 id="settings-title">الإعدادات</h2>
+      <button class="quiet" type="button" data-close>إغلاق</button>
+    </div>
+    <div class="sheet-body">
+      <fieldset>
+        <legend>مستوى الصعوبة</legend>
+        <div class="choices">
+          <label><input type="radio" name="difficulty" value="all"><span>جميع المستويات</span></label>
+          <label><input type="radio" name="difficulty" value="easy"><span>سهل</span></label>
+          <label><input type="radio" name="difficulty" value="medium"><span>متوسط</span></label>
+          <label><input type="radio" name="difficulty" value="hard"><span>صعب</span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>المظهر</legend>
+        <div class="choices">
+          <label><input type="radio" name="mode" value="system"><span>حسب الجهاز</span></label>
+          <label><input type="radio" name="mode" value="light"><span>فاتح</span></label>
+          <label><input type="radio" name="mode" value="dark"><span>داكن</span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>حجم الخط</legend>
+        <div class="choices">
+          <label><input type="radio" name="text" value="standard"><span>عادي</span></label>
+          <label><input type="radio" name="text" value="large"><span>كبير</span></label>
+        </div>
+      </fieldset>
+      <div class="reset">
+        <button class="button" type="button" id="reset">ابدأ الحزازير من جديد</button>
+        <div id="reset-confirm" role="group" aria-labelledby="reset-question" hidden>
+          <p id="reset-question">سيُمسح سجل الأسئلة التي شاهدتها، وتبقى المفضلة كما هي. هل أنت متأكد؟</p>
+          <div class="steps">
+            <button class="button primary" type="button" id="reset-yes">نعم، امسح السجل</button>
+            <button class="button" type="button" id="reset-no">إلغاء</button>
+          </div>
+        </div>
+        <p class="note" id="reset-done" role="status"></p>
+      </div>
+      <p class="note" id="offline" role="status" hidden></p>
+    </div>
+  </dialog>
+
+  <dialog class="sheet" id="favorites" aria-labelledby="favorites-title">
+    <div class="sheet-head">
+      <h2 id="favorites-title">المفضلة</h2>
+      <button class="quiet" type="button" data-close>إغلاق</button>
+    </div>
+    <div class="sheet-body">
+      <p class="note" id="favorites-note" role="status"></p>
+      <ul class="saved" id="saved"></ul>
+    </div>
+  </dialog>
+</body>
+</html>

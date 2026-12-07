@@ -1,0 +1,12 @@
+{
+  "categories": [
+    { "id": "riddles", "name": "حزازير وألغاز", "file": "riddles.json" },
+    { "id": "logic", "name": "ألغاز الذكاء والمنطق", "file": "logic.json" },
+    { "id": "general", "name": "معلومات عامة", "file": "general.json" },
+    { "id": "islamic", "name": "أسئلة دينية", "file": "islamic.json" },
+    { "id": "history-geography", "name": "التاريخ والجغرافيا", "file": "history-geography.json" },
+    { "id": "science", "name": "العلوم والطبيعة", "file": "science.json" },
+    { "id": "mathematics", "name": "الرياضيات", "file": "mathematics.json" },
+    { "id": "wordplay", "name": "ألغاز الكلمات", "file": "wordplay.json" }
+  ]
+}
