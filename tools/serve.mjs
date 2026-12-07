@@ -2,7 +2,7 @@
 /** A small static server for local preview. Not needed in production. */
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { extname, resolve, sep } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const TYPES = {
@@ -22,7 +22,7 @@ export function serve(folder, port = 0) {
     try {
       let path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
       if (path.endsWith('/')) path += 'index.html';
-      const file = resolve(root, `.${path}`);
+      let file = resolve(root, `.${path}`);
       const hidden = file.slice(root.length).split(sep).some((part) => part.startsWith('.'));
       if (!file.startsWith(root + sep) || hidden) throw new Error('outside');
       let body;
@@ -30,10 +30,9 @@ export function serve(folder, port = 0) {
         body = await readFile(file);
       } catch (error) {
         if (error.code !== 'EISDIR') throw error;
-        // Like most static hosts: /admin goes to /admin/.
-        response.writeHead(301, { Location: `${path}/` });
-        response.end();
-        return;
+        // Like Recode: /admin serves the folder's page without adding a slash.
+        file = join(file, 'index.html');
+        body = await readFile(file);
       }
       response.writeHead(200, {
         'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream',

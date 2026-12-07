@@ -65,6 +65,27 @@ await check('/admin opens, shows the count, and the card page has no link to it'
   await card.close();
 });
 
+await check('/admin without the slash is styled and working, online and offline', async () => {
+  const styled = () => admin.evaluate(() => ({
+    path: location.pathname,
+    centred: getComputedStyle(document.querySelector('.admin')).maxWidth !== 'none',
+    ready: !document.getElementById('add').disabled,
+  }));
+  const good = { path: '/admin/', centred: true, ready: true };
+  await admin.goto(`${url}admin`);
+  await admin.waitForSelector('#add:not([disabled])');
+  assert.deepEqual(await styled(), good);
+  await admin.evaluate(() => navigator.serviceWorker.register('../sw.js').then(() => navigator.serviceWorker.ready));
+  await context.setOffline(true);
+  try {
+    await admin.goto(`${url}admin`);
+    await admin.waitForSelector('#add:not([disabled])');
+    assert.deepEqual(await styled(), good);
+  } finally {
+    await context.setOffline(false);
+  }
+});
+
 await check('adding: required fields, religious source, live preview', async () => {
   await admin.click('#add');
   await admin.click('#save');

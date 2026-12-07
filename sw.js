@@ -12,7 +12,7 @@
  * VERSION is written by tools/version.mjs. Do not edit it by hand.
  */
 
-const VERSION = '969fa8cc8f';
+const VERSION = '25ab3418e1';
 const SHELL_CACHE = `hazoura-app-${VERSION}`;
 const QUESTION_CACHE = 'hazoura-questions';
 
@@ -125,7 +125,9 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith((async () => {
     const cache = await caches.open(SHELL_CACHE);
-    const hit = await cache.match(request, { ignoreSearch: request.mode === 'navigate' });
+    // "/admin" and "/admin/" are the same page.
+    const bare = request.mode === 'navigate' && url.pathname === new URL('./admin', self.registration.scope).pathname;
+    const hit = await cache.match(bare ? absolute('./admin/') : request, { ignoreSearch: request.mode === 'navigate' });
     if (hit) return hit;
     try {
       return await fetch(request);
