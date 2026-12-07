@@ -15,7 +15,7 @@
   <script>
     // Applies the saved appearance before the first paint, so nothing flashes.
     try {
-      var s = JSON.parse(localStorage.getItem('hazoura:settings')) || {};
+      var s = JSON.parse(localStorage.getItem('hazoura:appearance') || localStorage.getItem('hazoura:settings')) || {};
       if (s.mode === 'light' || s.mode === 'dark') document.documentElement.dataset.mode = s.mode;
       if (s.text === 'large') document.documentElement.dataset.text = 'large';
     } catch (e) {}
@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="./styles/main.css">
   <link rel="modulepreload" href="./scripts/questions.js">
   <link rel="modulepreload" href="./scripts/storage.js">
+  <link rel="modulepreload" href="./scripts/text.js">
   <script type="module" src="./scripts/app.js"></script>
 </head>
 <body>

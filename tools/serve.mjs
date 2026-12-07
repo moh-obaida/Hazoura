@@ -25,7 +25,16 @@ export function serve(folder, port = 0) {
       const file = resolve(root, `.${path}`);
       const hidden = file.slice(root.length).split(sep).some((part) => part.startsWith('.'));
       if (!file.startsWith(root + sep) || hidden) throw new Error('outside');
-      const body = await readFile(file);
+      let body;
+      try {
+        body = await readFile(file);
+      } catch (error) {
+        if (error.code !== 'EISDIR') throw error;
+        // Like most static hosts: /admin goes to /admin/.
+        response.writeHead(301, { Location: `${path}/` });
+        response.end();
+        return;
+      }
       response.writeHead(200, {
         'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream',
         'Cache-Control': 'no-cache',

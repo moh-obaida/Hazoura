@@ -6,12 +6,13 @@
  * accepts it (or closes every tab).
  *
  * Question files live in their own cache and are refreshed in the background,
- * so newly added questions arrive without a version change.
+ * so newly added questions arrive without a version change. A request marked
+ * "no-store" (the admin page) goes to the network first.
  *
  * VERSION is written by tools/version.mjs. Do not edit it by hand.
  */
 
-const VERSION = 'b7f4c8fe11';
+const VERSION = '969fa8cc8f';
 const SHELL_CACHE = `hazoura-app-${VERSION}`;
 const QUESTION_CACHE = 'hazoura-questions';
 
@@ -24,6 +25,13 @@ const SHELL = [
   './scripts/app.js',
   './scripts/questions.js',
   './scripts/storage.js',
+  './scripts/text.js',
+  './admin/',
+  './admin/index.html',
+  './admin/admin.css',
+  './admin/admin.js',
+  './admin/collection.js',
+  './admin/zip.js',
   './assets/fonts/plex-arabic-regular.woff2',
   './assets/fonts/plex-arabic-bold.woff2',
   './assets/fonts/plex-latin-regular.woff2',
@@ -40,7 +48,7 @@ const fresh = (path) => new Request(absolute(path), { cache: 'reload' });
 
 async function questionFiles(response) {
   const { categories } = await response.json();
-  return [INDEX, ...categories.map((c) => `./questions/${c.file}`)];
+  return [INDEX, ...categories.flatMap((c) => c.files ?? [c.file]).map((file) => `./questions/${file}`)];
 }
 
 self.addEventListener('install', (event) => {
@@ -102,10 +110,15 @@ self.addEventListener('fetch', (event) => {
     const cache = caches.open(QUESTION_CACHE);
     const network = cache.then(async (store) => {
       const response = await fetch(request, { cache: 'no-cache' });
-      if (response.ok) await store.put(request, response.clone());
+      if (response.ok) await store.put(request.url, response.clone());
       return response;
     });
-    event.respondWith(cache.then((store) => store.match(request)).then((hit) => hit ?? network));
+    const saved = () => cache.then((store) => store.match(request.url));
+    event.respondWith(
+      request.cache === 'no-store'
+        ? network.catch(async (error) => (await saved()) ?? Promise.reject(error))
+        : saved().then((hit) => hit ?? network),
+    );
     event.waitUntil(network.catch(() => {}));
     return;
   }
@@ -117,7 +130,7 @@ self.addEventListener('fetch', (event) => {
     try {
       return await fetch(request);
     } catch (error) {
-      if (request.mode === 'navigate') {
+      if (request.mode === 'navigate' && url.pathname === new URL(self.registration.scope).pathname) {
         const page = await cache.match(absolute('./index.html'));
         if (page) return page;
       }

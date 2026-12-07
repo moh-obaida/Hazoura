@@ -1,0 +1,149 @@
+/* Hallmark · custom · app screen · the card page's tokens and controls (styles/main.css), laid out as a working list
+ * genre: editorial · nav: title, count and three actions · footer: none · modes: light+dark
+ * Hallmark · pre-emit critique: P4 H4 E4 S3 R5 V4 · weakest: S, a list editor looks like a list editor; familiar on purpose
+ */
+
+.admin {
+  width: 100%;
+  max-width: 62rem;
+  margin-inline: auto;
+  padding: var(--space-md) var(--space-md) 6rem;
+}
+
+.admin-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+.admin-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+
+.local {
+  margin-block: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-field);
+  background: var(--color-paper-2);
+  font-size: var(--text-sm);
+}
+.local.waiting { background: var(--color-accent-soft); color: var(--color-selection-ink); font-weight: 700; }
+
+input[type="search"], .field input, .field textarea, .field select, .filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-field);
+  background: var(--color-card);
+  color: var(--color-ink);
+  font: inherit;
+  caret-color: var(--color-accent);
+}
+input[type="search"]:hover, .field input:hover, .field textarea:hover, .field select:hover, .filters select:hover { border-color: var(--color-ink); }
+.field textarea { resize: vertical; line-height: 1.6; }
+
+.filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xs); }
+.filters input[type="search"] { grid-column: 1 / -1; }
+
+.selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+  min-height: 3.5rem;
+  margin-top: var(--space-xs);
+}
+.bulk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin-inline-start: auto; }
+
+.check { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 2.75rem; cursor: pointer; }
+input[type="checkbox"] { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--color-solid); cursor: pointer; }
+
+.rows { margin: 0; padding: 0; list-style: none; }
+.rows:empty { display: none; }
+.rows { border-radius: var(--radius-card); background: var(--color-card); box-shadow: var(--shadow-control); }
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-md);
+  align-items: start;
+  padding: var(--space-md) var(--space-lg);
+  border-top: 1px solid var(--color-rule);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 7rem;
+}
+.row:first-child { border-top: 0; }
+.row > input { margin-top: var(--space-2xs); }
+.row-body { min-width: 0; overflow-wrap: break-word; }
+.row-question { font-weight: 700; }
+.row-answer { color: var(--color-accent-text); }
+.row-meta { display: flex; flex-wrap: wrap; gap: var(--space-3xs) var(--space-md); font-size: var(--text-sm); color: var(--color-ink-2); }
+.row-meta strong { color: var(--color-accent-text); }
+.row-similar { margin-top: var(--space-2xs); font-size: var(--text-sm); color: var(--color-ink-2); }
+.row-actions { display: flex; gap: var(--space-2xs); }
+
+.empty { padding: var(--space-xl) var(--space-md); text-align: center; color: var(--color-ink-2); }
+
+.pages { display: flex; align-items: center; justify-content: center; gap: var(--space-md); margin-top: var(--space-lg); }
+
+.toast {
+  position: fixed;
+  inset-inline: var(--space-md);
+  bottom: var(--space-md);
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--space-md));
+  margin-inline: auto;
+  padding: var(--space-xs) var(--space-lg);
+  border-radius: var(--radius-card);
+  background: var(--color-solid);
+  color: var(--color-solid-ink);
+  box-shadow: var(--shadow-card);
+}
+.toast .quiet { font-weight: 700; text-decoration: underline; }
+.toast .quiet:hover { background: var(--color-solid-2); }
+
+/* The editor is taller than the card page's sheets. */
+#editor { max-height: 92dvh; }
+#editor-form { padding-bottom: 0; }
+.editor-foot {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: var(--space-xs);
+  padding-block: var(--space-sm) max(var(--space-md), env(safe-area-inset-bottom));
+  background: var(--color-card);
+}
+.sheet-body { align-content: start; }
+.field { display: grid; gap: var(--space-2xs); min-width: 0; font-size: var(--text-sm); font-weight: 700; }
+.field input, .field textarea, .field select { font-size: var(--text-base); font-weight: 400; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
+
+.preview { display: grid; gap: var(--space-xs); }
+.preview .card { min-height: 12rem; box-shadow: none; border-color: var(--color-rule); cursor: default; }
+.preview .face { padding: var(--space-md) 0; gap: var(--space-md); }
+.preview .question { font-size: var(--text-title); }
+.preview .answer-text { font-size: var(--text-wordmark); }
+.preview .face p:empty { display: none; }
+
+.errors { color: var(--color-accent-text); font-weight: 700; }
+.errors:empty { display: none; }
+
+.summary { margin: 0; padding: 0; list-style: none; }
+.summary li { display: flex; justify-content: space-between; gap: var(--space-md); padding-block: var(--space-xs); border-top: 1px solid var(--color-rule); }
+.summary li:first-child { border-top: 0; }
+#import-details { margin: 0; padding-inline-start: var(--space-lg); overflow-wrap: break-word; }
+#import-details:empty { display: none; }
+
+@media (max-width: 40rem) {
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filters select:last-child { grid-column: 1 / -1; }
+  .row { grid-template-columns: auto minmax(0, 1fr); padding: var(--space-sm) var(--space-md); gap: var(--space-xs) var(--space-sm); }
+  .row-actions { grid-column: 2; }
+  .bulk { margin-inline-start: 0; }
+}

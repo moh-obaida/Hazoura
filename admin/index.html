@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="إضافة أسئلة حزورة وتعديلها وتصديرها.">
+  <title>حزورة: إدارة الأسئلة</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <script>
+    try {
+      var s = JSON.parse(localStorage.getItem('hazoura:appearance')) || {};
+      if (s.mode === 'light' || s.mode === 'dark') document.documentElement.dataset.mode = s.mode;
+      if (s.text === 'large') document.documentElement.dataset.text = 'large';
+    } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="../styles/main.css">
+  <link rel="stylesheet" href="./admin.css">
+  <script type="module" src="./admin.js"></script>
+</head>
+<body>
+  <div class="admin">
+    <header class="admin-top">
+      <div>
+        <h1 class="wordmark">إدارة الأسئلة</h1>
+        <p class="note" id="total" role="status">جارٍ التحميل…</p>
+      </div>
+      <div class="admin-actions">
+        <button class="button primary" type="button" id="add" disabled>إضافة سؤال</button>
+        <button class="button" type="button" id="import" disabled>استيراد</button>
+        <button class="button" type="button" id="export" disabled>تصدير</button>
+        <input type="file" id="import-file" accept=".json,.zip,application/json,application/zip" multiple hidden>
+      </div>
+    </header>
+
+    <p class="local" id="local" role="status">التغييرات هنا تُحفظ في هذا المتصفح فقط. لا يراها زوار الموقع حتى تصدّر الملفات وتنشرها.</p>
+
+    <noscript><p class="local">تحتاج صفحة الإدارة إلى تفعيل JavaScript.</p></noscript>
+
+    <div class="filters" role="search">
+      <label class="visually-hidden" for="query">البحث في الأسئلة والأجوبة</label>
+      <input type="search" id="query" placeholder="ابحث في الأسئلة والأجوبة" autocomplete="off">
+      <label class="visually-hidden" for="filter-category">القسم</label>
+      <select id="filter-category"><option value="all">كل الأقسام</option></select>
+      <label class="visually-hidden" for="filter-difficulty">المستوى</label>
+      <select id="filter-difficulty">
+        <option value="all">كل المستويات</option>
+        <option value="easy">سهل</option>
+        <option value="medium">متوسط</option>
+        <option value="hard">صعب</option>
+      </select>
+      <label class="visually-hidden" for="filter-status">الحالة</label>
+      <select id="filter-status">
+        <option value="all">كل الأسئلة</option>
+        <option value="local">تغييرات غير منشورة</option>
+        <option value="duplicates">المكررة والمتشابهة</option>
+        <option value="deleted">المحذوفة</option>
+      </select>
+    </div>
+
+    <div class="selection">
+      <label class="check"><input type="checkbox" id="select-page" disabled><span>تحديد الصفحة</span></label>
+      <p class="note" id="matches" role="status"></p>
+      <div class="bulk" id="bulk" hidden>
+        <strong id="selected-count"></strong>
+        <button class="quiet" type="button" id="select-all"></button>
+        <button class="button" type="button" id="bulk-edit">تعديل</button>
+        <button class="button" type="button" id="bulk-delete">حذف</button>
+        <button class="button" type="button" id="bulk-restore" hidden>استعادة</button>
+        <button class="quiet" type="button" id="select-none">إلغاء التحديد</button>
+      </div>
+    </div>
+
+    <ul class="rows" id="rows" aria-busy="true"></ul>
+    <p class="empty" id="empty" hidden></p>
+
+    <nav class="pages" id="pages" aria-label="صفحات الأسئلة" hidden>
+      <button class="button" type="button" id="page-previous">السابقة</button>
+      <span id="page-label"></span>
+      <button class="button" type="button" id="page-next">التالية</button>
+    </nav>
+  </div>
+
+  <div class="toast" id="toast" role="status" hidden>
+    <span id="toast-text"></span>
+    <button class="quiet" type="button" id="undo">تراجع</button>
+  </div>
+
+  <dialog class="sheet" id="editor" aria-labelledby="editor-title">
+    <div class="sheet-head">
+      <h2 id="editor-title">إضافة سؤال</h2>
+      <button class="quiet" type="button" data-close>إغلاق</button>
+    </div>
+    <form class="sheet-body" id="editor-form" novalidate>
+      <label class="field">السؤال<textarea name="question" rows="3" required></textarea></label>
+      <label class="field">الإجابة<input name="answer" required></label>
+      <div class="pair">
+        <label class="field">القسم<select name="category"></select></label>
+        <label class="field">المستوى
+          <select name="difficulty">
+            <option value="easy">سهل</option>
+            <option value="medium">متوسط</option>
+            <option value="hard">صعب</option>
+          </select>
+        </label>
+      </div>
+      <label class="field">الشرح (اختياري)<textarea name="explanation" rows="2"></textarea></label>
+      <label class="field">المصدر (مطلوب للأسئلة الدينية)<input name="source"></label>
+      <p class="note" id="editor-id"></p>
+
+      <div class="preview">
+        <div class="card" id="preview-card">
+          <div class="face">
+            <p class="question" id="preview-question"></p>
+            <div class="answer" id="preview-answer" hidden>
+              <p class="answer-text" id="preview-answer-text"></p>
+              <p class="explanation" id="preview-explanation"></p>
+              <p class="source" id="preview-source"></p>
+            </div>
+          </div>
+        </div>
+        <button class="button" type="button" id="preview-flip" aria-controls="preview-answer" aria-expanded="false">اقلب المعاينة</button>
+      </div>
+
+      <div class="editor-foot">
+        <p class="errors" id="editor-errors" role="alert"></p>
+        <button class="button primary" type="submit" id="save">حفظ السؤال</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="bulk-dialog" aria-labelledby="bulk-title">
+    <div class="sheet-head">
+      <h2 id="bulk-title">تعديل الأسئلة المحددة</h2>
+      <button class="quiet" type="button" data-close>إغلاق</button>
+    </div>
+    <form class="sheet-body" id="bulk-form">
+      <label class="field">القسم<select name="category"><option value="">بلا تغيير</option></select></label>
+      <label class="field">المستوى
+        <select name="difficulty">
+          <option value="">بلا تغيير</option>
+          <option value="easy">سهل</option>
+          <option value="medium">متوسط</option>
+          <option value="hard">صعب</option>
+        </select>
+      </label>
+      <label class="field">المصدر (اتركه فارغًا لإبقائه كما هو)<input name="source"></label>
+      <p class="errors" id="bulk-errors" role="alert"></p>
+      <button class="button primary" type="submit">طبّق التعديل</button>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="import-dialog" aria-labelledby="import-title">
+    <div class="sheet-head">
+      <h2 id="import-title">استيراد الأسئلة</h2>
+      <button class="quiet" type="button" data-close>إغلاق</button>
+    </div>
+    <div class="sheet-body">
+      <ul class="summary" id="import-summary"></ul>
+      <ul class="note" id="import-details"></ul>
+      <button class="button primary" type="button" id="import-apply">استورد</button>
+    </div>
+  </dialog>
+
+  <dialog class="sheet" id="export-dialog" aria-labelledby="export-title">
+    <div class="sheet-head">
+      <h2 id="export-title">تصدير الأسئلة</h2>
+      <button class="quiet" type="button" data-close>إغلاق</button>
+    </div>
+    <div class="sheet-body">
+      <button class="button primary" type="button" id="export-zip">المجموعة كاملة (ZIP)</button>
+      <p class="note">فكّ الملف داخل مجلد المشروع ليحل محل مجلد <bdi>questions</bdi>، ثم انشر الموقع.</p>
+      <label class="field">أو قسم واحد<select id="export-category"></select></label>
+      <button class="button" type="button" id="export-one">نزّل ملف القسم</button>
+      <p class="errors" id="export-errors" role="alert"></p>
+    </div>
+  </dialog>
+</body>
+</html>

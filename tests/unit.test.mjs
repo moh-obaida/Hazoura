@@ -113,6 +113,41 @@ test('history is capped and reset keeps the card on screen', () => {
   assert.equal(deck.hasPrevious(ALL), false);
 });
 
+test('each filter keeps its own shuffled queue and position', () => {
+  const deck = deckOf([...make(6), ...make(6, 'logic')]);
+  const logic = { category: 'logic', difficulty: 'all' };
+  deck.next(ALL);
+  deck.next(logic);
+  const saved = JSON.parse(JSON.stringify(deck.serialize()));
+  assert.deepEqual(Object.keys(saved.cycles).sort(), ['all|all', 'logic|all']);
+  const restored = deckOf([...make(6), ...make(6, 'logic')], saved);
+  const { queue, position } = restored.cycles.get('all|all');
+  const expected = queue.slice(position).find((id) => !restored.seen.has(id));
+  assert.equal(restored.next(ALL).id, expected, 'the saved order is followed');
+});
+
+test('removed questions are passed over and new ones join the queue', () => {
+  const deck = deckOf(make(10));
+  const first = [deck.next(ALL).id, deck.next(ALL).id];
+  const kept = make(10).filter((q, i) => i !== 5 && i !== 6);
+  deck.replace([...kept, ...make(4, 'riddles', 'easy', 11)]);
+  const remaining = deck.byId.size - first.filter((id) => deck.byId.has(id)).length;
+  const rest = Array.from({ length: remaining }, () => deck.next(ALL).id);
+  assert.equal(new Set(rest).size, remaining);
+  assert.ok(rest.every((id) => !first.includes(id) && deck.byId.has(id)));
+});
+
+test('changes are handed to storage once, and again after a failed save', () => {
+  const deck = deckOf(make(5));
+  deck.next(ALL);
+  const first = deck.takeChanges();
+  assert.equal(first.added.length, 1);
+  assert.equal(first.queues.length, 1);
+  assert.deepEqual(deck.takeChanges().added, []);
+  deck.retry(first);
+  assert.deepEqual(deck.takeChanges().added, first.added);
+});
+
 test('damaged saved state is survivable', () => {
   const deck = deckOf(make(3), { seen: 'x', history: 7, cursor: 99 });
   assert.ok(deck.next(ALL));

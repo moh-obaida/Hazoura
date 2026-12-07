@@ -1,7 +1,5 @@
 import { Deck, createLibrary, matches } from './questions.js';
-import {
-  read, write, readSettings, writeSettings, readFavorites, toggleFavorite,
-} from './storage.js';
+import * as storage from './storage.js';
 
 const DIFFICULTY_NAMES = { easy: 'سهل', medium: 'متوسط', hard: 'صعب' };
 
@@ -17,10 +15,13 @@ const ui = {
   offline: $('offline'), update: $('update'),
 };
 
-const settings = readSettings();
-const deck = new Deck(read('deck'));
+const settings = { category: 'all', difficulty: 'all', mode: 'system', text: 'standard' };
+const deck = new Deck();
 const library = createLibrary(new URL('../questions/', import.meta.url), (list) => deck.add(list));
-const categoryNames = new Map(Object.entries(read('categories', {})));
+const categoryNames = new Map();
+let favorites = []; // newest first
+let session = null; // the saved session, until it has been applied
+let saving = Promise.resolve();
 
 let shown = null; // the question on the card
 let revealed = false;
@@ -93,7 +94,7 @@ function renderNotice(message, action) {
 }
 
 function updateControls() {
-  const favorite = shown ? readFavorites().includes(shown.id) : false;
+  const favorite = shown ? favorites.includes(shown.id) : false;
   ui.favorite.disabled = !shown;
   ui.favorite.setAttribute('aria-pressed', String(favorite));
   ui.favorite.setAttribute('aria-label', favorite ? 'أزِل من المفضلة' : 'احفظ في المفضلة');
@@ -102,9 +103,20 @@ function updateControls() {
   ui.previous.disabled = !deck.hasPrevious(settings);
 }
 
+/** Saves at once, after every action. Saves run one at a time, in order. */
 function persist() {
-  write('deck', deck.serialize());
-  write('current', shown);
+  const record = {
+    category: settings.category,
+    difficulty: settings.difficulty,
+    revealed,
+    cursor: deck.cursor,
+    current: shown,
+  };
+  const history = [...deck.history];
+  const changes = deck.takeChanges();
+  saving = saving
+    .then(() => storage.saveProgress(record, history, changes))
+    .then((ok) => ok || deck.retry(changes));
 }
 
 // ---------------------------------------------------------------- Moving
@@ -159,15 +171,11 @@ function goPrevious() {
 
 async function changeFilters(patch) {
   Object.assign(settings, patch);
-  writeSettings(settings);
   syncForm();
   deck.history.splice(deck.cursor + 1);
-  if (matches(shown, settings)) {
-    updateControls();
-    persist();
-    return;
-  }
-  await goNext();
+  persist(); // the choice is kept even if nothing matches it
+  if (matches(shown, settings)) updateControls();
+  else await goNext();
 }
 
 // ---------------------------------------------------------------- Start
@@ -176,23 +184,35 @@ async function loadCategoryNames() {
   const { categories } = await library.index();
   categoryNames.clear();
   for (const c of categories) categoryNames.set(c.id, c.name);
-  write('categories', Object.fromEntries(categoryNames));
   fillCategories();
 }
 
 function fillCategories() {
   const options = [['all', 'جميع الحزازير'], ...categoryNames];
   ui.category.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
-  if (!options.some(([value]) => value === settings.category) && categoryNames.size) {
-    settings.category = 'all';
-  }
+  if (!categoryNames.has(settings.category)) settings.category = 'all';
   ui.category.value = settings.category;
 }
 
+/** Puts the saved session on screen. */
+async function restore() {
+  const [state, edits] = await Promise.all([storage.loadState(), storage.loadEdits()]);
+  session = state.session;
+  favorites = state.favorites;
+  Object.assign(settings, state.preferences, { category: session.category, difficulty: session.difficulty });
+  deck.restore(state.deck);
+  deck.add(library.setEdits(edits));
+  applyAppearance();
+}
+
 async function start() {
-  // The last card is kept whole, so a refresh paints it before any download.
-  const saved = read('current');
-  if (!shown && saved && saved.id === deck.currentId && matches(saved, settings)) render(saved);
+  // The last card is saved whole, so it appears before any download.
+  const saved = session?.current;
+  const edited = saved && deck.byId.get(saved.id);
+  if (!shown && saved && saved.id === deck.currentId && matches(edited ?? saved, settings)) {
+    render(edited ?? saved);
+    setRevealed(session.revealed);
+  }
 
   try {
     await loadCategoryNames();
@@ -203,27 +223,57 @@ async function start() {
 
   // One file is enough to show a card; the others follow in the background.
   const ids = [...categoryNames.keys()];
-  const savedCategory = saved?.id === deck.currentId ? saved?.category : null;
-  const first = settings.category !== 'all' ? settings.category : savedCategory ?? ids[0];
+  const first = settings.category !== 'all' ? settings.category : saved?.category ?? ids[0];
   await library.load(first).catch(() => {});
 
+  if (!shown && deck.currentId && !deck.current()) await library.loadAll().catch(() => {});
   const current = deck.current();
   if (current && matches(current, settings)) {
+    const reopening = !shown;
     render(current);
+    if (reopening && session?.revealed) setRevealed(true);
     persist();
-  } else if (!shown || !current) {
-    // Wait for every file when the saved card may be in another one.
-    if (deck.currentId && !current) await library.loadAll(settings.category).catch(() => {});
-    const restored = deck.current();
-    if (restored && matches(restored, settings)) {
-      render(restored);
-      persist();
-    } else {
-      await goNext();
-    }
+  } else if (!shown) {
+    await goNext();
   }
 
-  await library.loadAll().catch(() => {});
+  const complete = await library.loadAll().catch(() => false);
+  // The card from last time may have been removed or edited since.
+  if (shown && complete) {
+    const latest = deck.current();
+    if (latest && matches(latest, settings)) render(latest);
+    else await goNext();
+    persist();
+  }
+  updateControls();
+}
+
+/** Another tab saved something, or the collection was edited on the admin page. */
+async function sync(type) {
+  if (type === 'edits') {
+    const edits = await storage.loadEdits();
+    deck.replace(library.setEdits(edits));
+    const current = deck.current();
+    if (current && matches(current, settings)) render(current);
+    else await goNext();
+    persist();
+    return;
+  }
+  const state = await storage.loadState();
+  favorites = state.favorites;
+  if (type === 'preferences') {
+    Object.assign(settings, state.preferences);
+    applyAppearance();
+    syncForm();
+  } else if (type === 'reset') {
+    deck.reset();
+    deck.takeChanges(); // the other tab has already saved the reset
+  } else if (type === 'progress') {
+    // Learn what was seen elsewhere, but keep this tab on its own card.
+    deck.seen = new Set(state.deck.seen);
+    for (const id of deck.history) deck.seen.add(id);
+    deck.restoreCycles(state.deck.cycles);
+  }
   updateControls();
 }
 
@@ -251,7 +301,7 @@ function favoriteItem(question) {
   remove.textContent = 'إزالة';
   remove.setAttribute('aria-label', `أزِل من المفضلة: ${question.question}`);
   remove.addEventListener('click', () => {
-    if (readFavorites().includes(question.id)) toggleFavorite(question.id);
+    saveFavorite(question.id, false);
     const sibling = item.nextElementSibling ?? item.previousElementSibling;
     item.remove();
     if (!ui.saved.children.length) showFavoritesNote();
@@ -262,6 +312,15 @@ function favoriteItem(question) {
   return item;
 }
 
+function saveFavorite(id, saved) {
+  favorites = favorites.filter((other) => other !== id);
+  if (saved) {
+    favorites.unshift(id);
+    storage.requestPersistence();
+  }
+  storage.setFavorite(id, saved);
+}
+
 function showFavoritesNote() {
   ui.favoritesNote.textContent = 'لا توجد حزازير محفوظة بعد. اضغط على القلب في أي بطاقة لتجدها هنا.';
 }
@@ -270,10 +329,9 @@ async function openFavorites() {
   ui.saved.replaceChildren();
   ui.favoritesNote.textContent = '';
   ui.favorites.showModal();
-  const ids = readFavorites();
-  if (!ids.length) return showFavoritesNote();
+  if (!favorites.length) return showFavoritesNote();
   const complete = await library.loadAll().catch(() => false);
-  const questions = readFavorites().map((id) => deck.byId.get(id)).filter(Boolean);
+  const questions = favorites.map((id) => deck.byId.get(id)).filter(Boolean);
   ui.saved.replaceChildren(...questions.map(favoriteItem));
   if (!complete) ui.favoritesNote.textContent = 'تعذّر تحميل بعض الأسئلة المحفوظة.';
   else if (!questions.length) showFavoritesNote();
@@ -360,6 +418,7 @@ function reveal() {
   if (notice) return notice.run();
   if (!shown) return;
   setRevealed(!revealed);
+  persist();
   ui.card.classList.remove('turn');
   void ui.card.offsetWidth; // restart the animation
   ui.card.classList.add('turn');
@@ -407,7 +466,7 @@ ui.next.addEventListener('click', goNext);
 ui.previous.addEventListener('click', goPrevious);
 ui.favorite.addEventListener('click', () => {
   if (!shown) return;
-  toggleFavorite(shown.id);
+  saveFavorite(shown.id, !favorites.includes(shown.id));
   updateControls();
 });
 ui.category.addEventListener('change', () => changeFilters({ category: ui.category.value }));
@@ -428,8 +487,8 @@ ui.settings.addEventListener('change', ({ target }) => {
     return;
   }
   settings[target.name] = target.value;
-  writeSettings(settings);
   applyAppearance();
+  storage.savePreferences({ mode: settings.mode, text: settings.text });
 });
 
 ui.reset.addEventListener('click', () => {
@@ -459,7 +518,8 @@ document.addEventListener('keydown', (event) => {
 
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyAppearance);
 
-if (categoryNames.size) fillCategories();
-applyAppearance();
+await restore();
+storage.onOtherTab(sync);
+if (matchMedia('(display-mode: standalone)').matches) storage.requestPersistence();
 start();
 registerWorker().catch(() => {});

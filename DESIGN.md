@@ -16,5 +16,11 @@ answers. Designed with the Hallmark skill (custom direction, app screen).
 - **Not here:** gradients as decoration, ornament, frames, badges, counters,
   nav bars, explanatory copy.
 
+## Admin (`/admin/`)
+
+Same type, colours and buttons, laid out as a working list: count and three
+actions, search and filters, 50 rows a page, one editor sheet with a live card
+preview. A tinted bar says when changes are not published yet.
+
 All colours, type sizes and spacing are tokens at the top of `styles/main.css`;
 light and dark are two sets of the same tokens.

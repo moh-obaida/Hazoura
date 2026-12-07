@@ -16,7 +16,37 @@ npm run serve
 
 Then open http://localhost:4173/. Any static host works: upload `index.html`,
 `manifest.webmanifest`, `sw.js`, `favicon.svg`, `assets/`, `styles/`, `scripts/`
-and `questions/`. Offline use needs HTTPS (or localhost).
+`admin/` and `questions/`. Offline use needs HTTPS (or localhost).
+
+## What is saved, and where
+
+Progress is saved after every action in the browser's IndexedDB (database
+`hazoura`): the current card and whether its answer is open, history, a shuffled
+queue for each filter, favorites and appearance. The appearance is also copied to
+LocalStorage so the first paint has the right colours.
+
+It stays in that browser on that web address. It does not sync between devices,
+and the browser can still delete it (clearing site data, or low disk space).
+
+## Manage questions: `/admin/`
+
+Open http://localhost:4173/admin/ (or `/admin/` on the live site) to add, edit,
+delete, search, bulk edit, import (JSON or ZIP) and export.
+
+**Changes there are saved only in that browser.** They show up in the cards on the
+same device at once. To publish them for everyone:
+
+1. In the admin page choose تصدير, then the whole collection (ZIP).
+2. Unzip it over this folder, so it replaces `questions/`.
+3. Run `npm run validate`, then commit and redeploy.
+
+Once the published files contain a change, the admin page stops listing it as
+unpublished. A category over 2 MiB is exported as several files; if one later
+shrinks, the validator points out leftover files to delete.
+
+There is no password because there is nothing to protect: anyone can open
+`/admin/`, and they can only change their own browser's copy. Publishing straight
+from the page would need a server with real sign-in.
 
 ## Add questions
 
@@ -39,6 +69,7 @@ Append to the category file in `questions/`. No code changes.
 - `explanation`, `source`: optional. `source` is required for `islamic`.
 
 A new category is one more file plus one line in `questions/index.json`.
+A large one can list several files: `"files": ["general.json", "general-2.json"]`.
 
 Then check:
 
@@ -72,8 +103,8 @@ npm test
 npm install && npm run test:e2e
 ```
 
-The browser test uses a temporary copy with sample questions. It uses installed
-Chrome; set `BROWSER_CHANNEL=chromium` for Playwright's own browser, and
+The browser tests (cards, persistence, admin) use a temporary copy with sample
+questions. They use installed Chrome; set `BROWSER_CHANNEL=chromium` for Playwright's own browser, and
 `SHOTS=./shots` to save screenshots.
 
 ## Fonts

@@ -1,106 +1,29 @@
 /**
- * Drives the real site in a browser. Uses a temporary copy with sample
- * questions, so it never depends on (or touches) the real collection.
+ * Drives the real card page in a browser, with sample questions.
  *
  *   npm run test:e2e
  *   SHOTS=./shots npm run test:e2e   also saves screenshots
- *
- * BROWSER_CHANNEL picks the browser (default "chrome"; "chromium" for the
- * Playwright build).
  */
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
-import { serve } from '../tools/serve.mjs';
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  SHOTS, add, chromium, createReport, data, everything, launchOptions, makeSite, open, press,
+  question, saved, setting, settle, start, stored, temporary, writeQuestions,
+} from './harness.mjs';
 
-const require = createRequire(process.env.PLAYWRIGHT_DIR ? `${resolve(process.env.PLAYWRIGHT_DIR)}/` : import.meta.url);
-const { chromium } = require('playwright');
-
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const SITE = mkdtempSync(join(tmpdir(), 'hazoura-e2e-'));
-const SHOTS = process.env.SHOTS && resolve(process.env.SHOTS);
-if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-
-for (const item of ['index.html', 'manifest.webmanifest', 'sw.js', 'favicon.svg', 'assets', 'styles', 'scripts', 'questions']) {
-  cpSync(join(ROOT, item), join(SITE, item), { recursive: true });
-}
-
-const data = {};
-const add = (category, question, answer, difficulty = 'easy', extra = {}) => {
-  data[category] ??= [];
-  data[category].push({ id: `${category}-${String(data[category].length + 1).padStart(6, '0')}`, question, answer, category, difficulty, ...extra });
-};
-add('riddles', 'ما الشيء الذي كلما أخذت منه كبر؟', 'الحفرة');
-add('riddles', 'ما الشيء الذي له أسنان ولا يعض؟', 'المشط');
-add('riddles', 'ما الشيء الذي يكتب ولا يقرأ؟', 'القلم');
-add('riddles', 'ما الشيء الذي له عين واحدة ولا يرى؟', 'الإبرة', 'medium');
-add('logic', 'رجلٌ نظر إلى صورة وقال: «ليس لي إخوة ولا أخوات، ووالد صاحب هذه الصورة هو ابن والدي». فصورة من ينظر إليها؟', 'صورة ابنه', 'hard', { explanation: 'ابن والد الرجل هو الرجل نفسه، لأنه لا إخوة له، فهو والد صاحب الصورة.' });
-add('logic', 'إذا سبقت صاحب المركز الثاني في السباق، فما مركزك؟', 'الثاني', 'medium');
-add('islamic', 'كم عدد أركان الإسلام؟', 'خمسة', 'easy', { source: 'صحيح البخاري' });
-add('science', 'ما الغاز الذي تمتصه النباتات من الهواء في عملية البناء الضوئي؟', 'ثاني أكسيد الكربون');
-add('mathematics', 'كم ضلعًا للمسدس؟', 'ستة');
-
-function writeQuestions() {
-  for (const category of ['riddles', 'logic', 'general', 'islamic', 'history-geography', 'science', 'mathematics', 'wordplay']) {
-    writeFileSync(join(SITE, 'questions', `${category}.json`), JSON.stringify(data[category] ?? []));
-  }
-}
-writeQuestions();
-const everything = () => Object.values(data).flat();
-
-const server = await serve(SITE);
-const URL_ = `http://127.0.0.1:${server.address().port}/`;
-const channel = process.env.BROWSER_CHANNEL ?? 'chrome';
-const browser = await chromium.launch(channel === 'chromium' ? {} : { channel });
-
-const problems = [];
-function watch(page) {
-  page.on('console', (m) => ['error', 'warning'].includes(m.type()) && problems.push(`console ${m.type()}: ${m.text()}`));
-  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
-  page.on('response', (r) => r.status() >= 400 && problems.push(`${r.status()} ${r.url()}`));
-}
-
-const question = (page) => page.locator('#question').innerText();
-const settle = (page) => page.waitForFunction(() => !document.getElementById('card').hasAttribute('aria-busy'));
-async function open(page) {
-  await page.goto(URL_);
-  await settle(page);
-  await page.waitForLoadState('networkidle');
-}
-async function press(page, selector) {
-  const before = await page.locator('#question').innerText();
-  await page.click(selector);
-  await page.waitForFunction((text) => document.getElementById('question').textContent !== text, before);
-  return question(page);
-}
-async function setting(page, name, value) {
-  await page.click('#open-settings');
-  await page.click(`label:has(input[name="${name}"][value="${value}"])`);
-  await page.click('#settings [data-close]');
-}
-const stored = (page, key) => page.evaluate((k) => JSON.parse(localStorage.getItem(`hazoura:${k}`)), key);
-
-let passed = 0;
-async function check(name, run) {
-  try {
-    await run();
-    passed += 1;
-    console.log(`ok    ${name}`);
-  } catch (error) {
-    problems.push(`${name}: ${error.message}`);
-    console.log(`FAIL  ${name}\n      ${error.message}`);
-  }
-}
+const SITE = makeSite();
+const { server, url: URL_ } = await start(SITE);
+const browser = await chromium.launch(launchOptions);
+const report = createReport();
+const { watch, check } = report;
 
 const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: 'light', hasTouch: true });
 const page = await context.newPage();
 watch(page);
 
 await check('first question appears, in Arabic right to left, with the answer hidden', async () => {
-  await open(page);
+  await open(page, URL_);
   assert.equal(await page.getAttribute('html', 'lang'), 'ar');
   assert.equal(await page.getAttribute('html', 'dir'), 'rtl');
   assert.ok(everything().map((q) => q.question).includes(await question(page)));
@@ -159,11 +82,11 @@ await check('current question and history survive a refresh', async () => {
   const current = await question(page);
   const previous = await press(page, '#previous');
   await press(page, '#next');
-  const history = (await stored(page, 'deck')).history;
+  const history = (await stored(page)).trail;
   await page.reload();
   await settle(page);
   assert.equal(await question(page), current);
-  assert.deepEqual((await stored(page, 'deck')).history, history);
+  assert.deepEqual((await stored(page)).trail, history);
   assert.equal(await press(page, '#previous'), previous);
 });
 
@@ -220,17 +143,18 @@ await check('favorites persist, can be revealed, removed, and show an empty stat
 });
 
 await check('reset asks first: cancel keeps history, yes clears it', async () => {
-  const count = (await stored(page, 'deck')).history.length;
+  const count = (await stored(page)).trail.length;
   assert.ok(count > 1);
   await page.click('#open-settings');
   await page.click('#reset');
   await page.click('#reset-no');
-  assert.equal((await stored(page, 'deck')).history.length, count);
+  assert.equal((await stored(page)).trail.length, count);
   await page.click('#reset');
   await page.click('#reset-yes');
-  const deck = await stored(page, 'deck');
-  assert.equal(deck.history.length, 1);
-  assert.equal(deck.seen.length, 1);
+  await page.waitForTimeout(200);
+  const after = await stored(page);
+  assert.equal(after.trail.length, 1);
+  assert.equal(after.seen.length, 1);
   await page.click('#settings [data-close]');
 });
 
@@ -286,12 +210,13 @@ await check('the offline copy is complete and works with the network off', async
 await check('newly added questions enter the pool before anything repeats', async () => {
   // Use up the current pool, then add one question.
   for (let i = 0; i < everything().length; i += 1) {
-    const all = new Set((await stored(page, 'deck')).seen);
+    await saved(page);
+    const all = new Set((await stored(page)).seen);
     if (everything().every((q) => all.has(q.id))) break;
     await press(page, '#next');
   }
   add('general', 'ما اللغة الرسمية في البرازيل؟', 'البرتغالية');
-  writeQuestions();
+  writeQuestions(SITE);
   await page.reload(); // served from cache while the new copy downloads
   await settle(page);
   await page.waitForTimeout(800);
@@ -321,7 +246,6 @@ await check('manifest and icons are valid and the site is installable', async ()
 });
 
 await check('a changed app version waits, then updates when accepted', async () => {
-  const { appendFileSync } = await import('node:fs');
   appendFileSync(join(SITE, 'sw.js'), '\n// next version\n');
   await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
   await page.waitForSelector('#update:not([hidden])');
@@ -372,7 +296,7 @@ if (SHOTS) {
       // The same first card in every picture.
       Math.random = () => 0;
     });
-    await open(p);
+    await open(p, URL_);
     await p.evaluate(() => document.fonts.ready);
     await steps(p);
     await p.screenshot({ path: join(SHOTS, `${name}.png`) });
@@ -409,12 +333,4 @@ if (SHOTS) {
 
 await browser.close();
 server.close();
-rmSync(SITE, { recursive: true, force: true });
-
-console.log(`\n${passed} checks passed`);
-if (problems.length) {
-  console.log(`${problems.length} problems:\n${problems.join('\n')}`);
-  process.exitCode = 1;
-} else {
-  console.log('no console errors and no failed requests');
-}
+report.finish();
