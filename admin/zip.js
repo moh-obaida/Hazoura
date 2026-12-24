@@ -1,4 +1,4 @@
-/** Just enough ZIP to export the questions folder and read it back. */
+/** Just enough ZIP to export the questions folder, read it back and open .xlsx. */
 
 const MAX_UNPACKED = 100 * 1024 * 1024;
 
@@ -52,8 +52,10 @@ export function zip(files, date = new Date()) {
   return new Blob([...parts, ...directory, end], { type: 'application/zip' });
 }
 
-/** Returns `{ path: text }` for the .json entries of a ZIP. */
-export async function unzip(buffer) {
+const jsonEntry = (path) => path.endsWith('.json') && !path.startsWith('__MACOSX');
+
+/** Returns `{ path: text }` for the entries of a ZIP that `wanted` accepts. */
+export async function unzip(buffer, wanted = jsonEntry) {
   const bytes = new Uint8Array(buffer);
   const view = new DataView(buffer);
   let end = bytes.length - 22;
@@ -72,7 +74,7 @@ export async function unzip(buffer) {
     const local = view.getUint32(at + 42, true);
     const path = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
     at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
-    if (!path.endsWith('.json') || path.startsWith('__MACOSX')) continue;
+    if (!wanted(path)) continue;
 
     total += unpacked;
     if (total > MAX_UNPACKED) throw new Error('zip is too large');

@@ -14,6 +14,7 @@
   <meta name="description" content="إضافة أسئلة حزورة وتعديلها وتصديرها.">
   <title>حزورة: إدارة الأسئلة</title>
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f7f1f1">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <script>
     try {
@@ -29,19 +30,27 @@
 <body>
   <div class="admin">
     <header class="admin-top">
-      <div>
-        <h1 class="wordmark">إدارة الأسئلة</h1>
-        <p class="note" id="total" role="status">جارٍ التحميل…</p>
+      <div class="brand">
+        <img class="mark" src="../favicon.svg" alt="" width="40" height="40">
+        <div>
+          <h1 class="wordmark">إدارة الأسئلة</h1>
+          <p class="note" id="total" role="status">جارٍ التحميل…</p>
+        </div>
       </div>
       <div class="admin-actions">
-        <button class="button primary" type="button" id="add" disabled>إضافة سؤال</button>
-        <button class="button" type="button" id="import" disabled>استيراد</button>
-        <button class="button" type="button" id="export" disabled>تصدير</button>
-        <input type="file" id="import-file" accept=".json,.zip,application/json,application/zip" multiple hidden>
+        <a class="quiet" href="../">البطاقات</a>
+        <button class="button" type="button" id="export" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 15v4h14v-4"/></svg>تصدير</button>
+        <button class="button" type="button" id="import" disabled aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M8 11l4 4 4-4M5 15v4h14v-4"/></svg>استيراد</button>
+        <button class="button primary" type="button" id="add" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>إضافة سؤال</button>
       </div>
     </header>
 
     <p class="local" id="local" role="status">التغييرات هنا تُحفظ في هذا المتصفح فقط. لا يراها زوار الموقع حتى تصدّر الملفات وتنشرها.</p>
+
+    <p class="fill">
+      <span>لإضافة أسئلة كثيرة: املأ نموذج Excel ثم استورده.</span>
+      <button class="button" type="button" id="template-page" disabled>نزّل النموذج</button>
+    </p>
 
     <noscript><p class="local">تحتاج صفحة الإدارة إلى تفعيل JavaScript.</p></noscript>
 
@@ -66,21 +75,27 @@
       </select>
     </div>
 
-    <div class="selection">
-      <label class="check"><input type="checkbox" id="select-page" disabled><span>تحديد الصفحة</span></label>
-      <p class="note" id="matches" role="status"></p>
-      <div class="bulk" id="bulk" hidden>
-        <strong id="selected-count"></strong>
-        <button class="quiet" type="button" id="select-all"></button>
-        <button class="button" type="button" id="bulk-edit">تعديل</button>
-        <button class="button" type="button" id="bulk-delete">حذف</button>
-        <button class="button" type="button" id="bulk-restore" hidden>استعادة</button>
-        <button class="quiet" type="button" id="select-none">إلغاء التحديد</button>
+    <div class="list">
+      <div class="selection">
+        <label class="check"><input type="checkbox" id="select-page" disabled><span>تحديد الصفحة</span></label>
+        <p class="note" id="matches" role="status"></p>
+        <div class="bulk" id="bulk" hidden>
+          <strong id="selected-count"></strong>
+          <button class="quiet" type="button" id="select-all"></button>
+          <button class="button" type="button" id="bulk-edit">تعديل</button>
+          <button class="button" type="button" id="bulk-delete">حذف</button>
+          <button class="button" type="button" id="bulk-restore" hidden>استعادة</button>
+          <button class="quiet" type="button" id="select-none">إلغاء التحديد</button>
+        </div>
       </div>
-    </div>
 
-    <ul class="rows" id="rows" aria-busy="true"></ul>
-    <p class="empty" id="empty" hidden></p>
+      <ul class="rows" id="rows" aria-busy="true">
+        <li class="skeleton" aria-hidden="true"></li>
+        <li class="skeleton" aria-hidden="true"></li>
+        <li class="skeleton" aria-hidden="true"></li>
+      </ul>
+      <p class="empty" id="empty" hidden></p>
+    </div>
 
     <nav class="pages" id="pages" aria-label="صفحات الأسئلة" hidden>
       <button class="button" type="button" id="page-previous">السابقة</button>
@@ -89,32 +104,36 @@
     </nav>
   </div>
 
+  <div class="dropping" id="dropping" hidden><p>أفلت الملف لاستيراده</p></div>
+
   <div class="toast" id="toast" role="status" hidden>
     <span id="toast-text"></span>
     <button class="quiet" type="button" id="undo">تراجع</button>
   </div>
 
-  <dialog class="sheet" id="editor" aria-labelledby="editor-title">
+  <dialog class="sheet wide" id="editor" aria-labelledby="editor-title">
     <div class="sheet-head">
       <h2 id="editor-title">إضافة سؤال</h2>
       <button class="quiet" type="button" data-close>إغلاق</button>
     </div>
     <form class="sheet-body" id="editor-form" novalidate>
-      <label class="field">السؤال<textarea name="question" rows="3" required></textarea></label>
-      <label class="field">الإجابة<input name="answer" required></label>
-      <div class="pair">
-        <label class="field">القسم<select name="category"></select></label>
-        <label class="field">المستوى
-          <select name="difficulty">
-            <option value="easy">سهل</option>
-            <option value="medium">متوسط</option>
-            <option value="hard">صعب</option>
-          </select>
-        </label>
+      <div class="fields">
+        <label class="field">السؤال<textarea name="question" rows="3" required></textarea></label>
+        <label class="field">الإجابة<input name="answer" required></label>
+        <div class="pair">
+          <label class="field">القسم<select name="category"></select></label>
+          <label class="field">المستوى
+            <select name="difficulty">
+              <option value="easy">سهل</option>
+              <option value="medium">متوسط</option>
+              <option value="hard">صعب</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">الشرح (اختياري)<textarea name="explanation" rows="2"></textarea></label>
+        <label class="field">المصدر (مطلوب للأسئلة الدينية)<input name="source"></label>
+        <p class="note" id="editor-id"></p>
       </div>
-      <label class="field">الشرح (اختياري)<textarea name="explanation" rows="2"></textarea></label>
-      <label class="field">المصدر (مطلوب للأسئلة الدينية)<input name="source"></label>
-      <p class="note" id="editor-id"></p>
 
       <div class="preview">
         <div class="card" id="preview-card">
@@ -126,6 +145,7 @@
               <p class="source" id="preview-source"></p>
             </div>
           </div>
+          <p class="card-foot"><span id="preview-category"></span><span id="preview-difficulty"></span></p>
         </div>
         <button class="button" type="button" id="preview-flip" aria-controls="preview-answer" aria-expanded="false">اقلب المعاينة</button>
       </div>
@@ -158,15 +178,53 @@
     </form>
   </dialog>
 
-  <dialog class="sheet" id="import-dialog" aria-labelledby="import-title">
+  <dialog class="sheet wide" id="import-dialog" aria-labelledby="import-title">
     <div class="sheet-head">
       <h2 id="import-title">استيراد الأسئلة</h2>
       <button class="quiet" type="button" data-close>إغلاق</button>
     </div>
     <div class="sheet-body">
-      <ul class="summary" id="import-summary"></ul>
-      <ul class="note" id="import-details"></ul>
-      <button class="button primary" type="button" id="import-apply">استورد</button>
+      <label class="drop" id="drop">
+        <input class="visually-hidden" type="file" id="import-file" accept=".xlsx,.xlsm,.json,.zip,application/json,application/zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 15v4h14v-4"/></svg>
+        <strong>اختر ملف Excel أو JSON</strong>
+        <span class="note">أو اسحبه وأفلته هنا</span>
+      </label>
+
+      <div class="help" id="import-help">
+        <div class="templates">
+          <button class="button" type="button" id="template-xlsx">نزّل نموذج Excel</button>
+          <button class="button" type="button" id="template-json">نزّل مثال JSON</button>
+        </div>
+        <p class="note">الأعمدة: السؤال، الإجابة، القسم، المستوى، الشرح، المصدر. يكفي السؤال والإجابة، وتختار الباقي هنا.</p>
+        <details>
+          <summary>أو الصق نص JSON</summary>
+          <label class="field">النص<textarea id="import-text" rows="6" dir="auto" spellcheck="false"></textarea></label>
+          <button class="button" type="button" id="import-read">اقرأ النص</button>
+        </details>
+      </div>
+
+      <div class="result" id="import-result" hidden>
+        <p class="note" id="import-name" role="status"></p>
+        <fieldset class="pair" id="import-defaults">
+          <legend id="import-missing"></legend>
+          <label class="field" id="import-category-field">القسم<select id="import-category"><option value="">اختر قسمًا</option></select></label>
+          <label class="field" id="import-difficulty-field">المستوى
+            <select id="import-difficulty">
+              <option value="easy">سهل</option>
+              <option value="medium" selected>متوسط</option>
+              <option value="hard">صعب</option>
+            </select>
+          </label>
+        </fieldset>
+        <ul class="summary" id="import-summary"></ul>
+        <ul class="details" id="import-details"></ul>
+        <div class="sample" id="import-sample" hidden>
+          <h3>أمثلة مما سيُضاف</h3>
+          <ul id="import-preview"></ul>
+        </div>
+        <div class="result-foot"><button class="button primary" type="button" id="import-apply">استورد</button></div>
+      </div>
     </div>
   </dialog>
 

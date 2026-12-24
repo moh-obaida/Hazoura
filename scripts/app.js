@@ -30,6 +30,13 @@ let notice = null; // what the card says when there is no question
 
 // ---------------------------------------------------------------- Card
 
+const ICONS = new Set([...document.querySelectorAll('.sprite symbol')].map((s) => s.id));
+const icon = (category) => (ICONS.has(`i-${category}`) ? `#i-${category}` : '#i-all');
+
+function showIcon(category) {
+  $('card-icon').setAttribute('href', icon(category));
+}
+
 function setRevealed(value) {
   revealed = value;
   ui.card.classList.toggle('is-revealed', value);
@@ -66,6 +73,7 @@ function render(question, changed = question.id !== shown?.id) {
   setOptional(ui.source, question.source && `المصدر: ${question.source}`);
   ui.cardCategory.textContent = categoryNames.get(question.category) ?? '';
   ui.cardDifficulty.textContent = DIFFICULTY_NAMES[question.difficulty] ?? '';
+  showIcon(question.category);
   if (changed) {
     ui.face.classList.remove('arrive');
     void ui.face.offsetWidth; // restart the animation
@@ -192,6 +200,11 @@ function fillCategories() {
   ui.category.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
   if (!categoryNames.has(settings.category)) settings.category = 'all';
   ui.category.value = settings.category;
+  syncPicker();
+}
+
+function syncPicker() {
+  $('picker-icon').setAttribute('href', icon(settings.category));
 }
 
 /** Puts the saved session on screen. */
@@ -355,6 +368,7 @@ function syncForm() {
     if (input) input.checked = true;
   }
   ui.category.value = settings.category;
+  syncPicker();
 }
 
 function openSettings() {

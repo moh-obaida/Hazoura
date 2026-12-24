@@ -8,6 +8,8 @@ import {
 } from './harness.mjs';
 import { unzip } from '../admin/zip.js';
 import { validate } from '../tools/validate-questions.mjs';
+import { writeXlsx } from '../admin/xlsx.js';
+import { readFiles } from '../admin/import.js';
 
 const SITE = makeSite();
 const { server, url } = await start(SITE);
@@ -233,6 +235,61 @@ await check('importing reports what it will do before doing it', async () => {
   await admin.click('#import-dialog [data-close]');
 });
 
+await check('an Excel file: template, defaults for blank columns, row numbers, dropping and pasting', async () => {
+  const before = await count();
+  const [fromPage] = await Promise.all([admin.waitForEvent('download'), admin.click('#template-page')]);
+  assert.equal(fromPage.suggestedFilename(), 'hazoura-template.xlsx');
+  await admin.click('#import');
+  const [template] = await Promise.all([admin.waitForEvent('download'), admin.click('#template-xlsx')]);
+  assert.equal(template.suggestedFilename(), 'hazoura-template.xlsx');
+  const empty = await readFiles([new File([readFileSync(await template.path())], 't.xlsx')], []);
+  assert.deepEqual(empty.failures, []);
+
+  const book = writeXlsx([{
+    name: 'الأسئلة',
+    rows: [
+      ['السؤال', 'الإجابة', 'القسم', 'المستوى'],
+      ['ما الكوكب الملقب بالكوكب الأحمر؟', 'المريخ', 'العلوم والطبيعة', 'سهل'],
+      ['ما أكبر محيط في العالم؟', 'الهادئ', '', ''],
+      ['ما عاصمة اليابان؟', 'طوكيو', 'قسم مجهول', 'سهل'],
+    ],
+  }]);
+  const buffer = Buffer.from(await book.arrayBuffer());
+  await admin.setInputFiles('#import-file', { name: 'list.xlsx', mimeType: book.type, buffer });
+  await admin.waitForSelector('#import-summary li');
+  const numbers = () => admin.locator('#import-summary strong').allInnerTexts();
+  // No category chosen yet: that row waits, apart from the broken one.
+  assert.deepEqual(await numbers(), ['١', '٠', '٠', '٠', '١', '١']);
+  assert.equal(await admin.innerText('#import-apply'), 'استورد ١ واترك ١ بلا قسم');
+  assert.match(await admin.innerText('#import-details'), /صف ٤: القسم غير معروف \(قسم مجهول\)/);
+  assert.equal(await admin.isVisible('#import-category'), true);
+  await admin.selectOption('#import-category', 'general');
+  assert.deepEqual(await numbers(), ['٢', '٠', '٠', '٠', '١']);
+  await admin.click('#import-apply');
+  await closed('import-dialog');
+  await counted(before + 2);
+
+  // Dropped on the page, without opening anything first.
+  await admin.evaluate(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['[{"السؤال":"ما أطول نهر في العالم؟","الإجابة":"النيل","القسم":"معلومات عامة"}]'], 'drop.json'));
+    for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true }));
+  });
+  await admin.waitForSelector('#import-apply:not([disabled])');
+  await admin.click('#import-apply');
+  await closed('import-dialog');
+  await counted(before + 3);
+
+  await admin.click('#import');
+  await admin.click('#import-help summary');
+  await admin.fill('#import-text', '[{"question":"كم عدد قارات العالم؟","answer":7,"category":"general","difficulty":"سهل"}]');
+  await admin.click('#import-read');
+  await admin.waitForSelector('#import-apply:not([disabled])');
+  await admin.click('#import-apply');
+  await closed('import-dialog');
+  await counted(before + 4);
+});
+
 await check('changes survive a browser restart', async () => {
   const before = await count();
   const waiting = await admin.innerText('#local');
@@ -305,7 +362,7 @@ await check('fits a phone, with large text, without sideways scroll', async () =
       if (value === 'large') document.documentElement.dataset.text = 'large';
     }, text);
     await admin.check('#select-page');
-    for (const dialog of [null, '#add', '#export', '#bulk-edit']) {
+    for (const dialog of [null, '#add', '#import', '#export', '#bulk-edit']) {
       if (dialog) await admin.click(dialog);
       const bad = await admin.evaluate(() => {
         const out = [];

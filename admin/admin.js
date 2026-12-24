@@ -2,7 +2,8 @@ import * as storage from '../scripts/storage.js';
 import { filesOf } from '../scripts/questions.js';
 import { closestTo, nearDuplicates, normalize } from '../scripts/text.js';
 import { canonical, createCollection, exportFiles, same } from './collection.js';
-import { unzip, zip } from './zip.js';
+import { complete, readFiles, templateJson, templateXlsx } from './import.js';
+import { zip } from './zip.js';
 
 const PAGE_SIZE = 50;
 const DIFFICULTY_NAMES = { easy: 'سهل', medium: 'متوسط', hard: 'صعب' };
@@ -38,6 +39,8 @@ let undoChanges = null;
 let editing = null; // id being edited, or null for a new question
 let acknowledged = ''; // a near-duplicate the person chose to keep
 let importPlan = null;
+let imported = null; // what was read from the chosen files
+let reading = 0;
 const selected = new Set();
 
 // ---------------------------------------------------------------- Loading
@@ -134,18 +137,16 @@ function row(id) {
     renderSelection();
   });
 
-  const meta = element('p', { className: 'row-meta' },
-    element('span', { textContent: categoryNames.get(q.category) ?? q.category }),
-    element('span', { textContent: DIFFICULTY_NAMES[q.difficulty] }),
-    element('bdi', { textContent: id }),
-    STATUS_NAMES[status] && element('strong', { textContent: STATUS_NAMES[status] }));
-
   const other = duplicateNotes.get(id);
   const body = element('div', { className: 'row-body' },
     element('p', { className: 'row-question', textContent: q.question }),
     element('p', { className: 'row-answer', textContent: q.answer }),
-    meta,
+    STATUS_NAMES[status] && element('p', { className: 'row-meta' }, element('strong', { textContent: STATUS_NAMES[status] })),
     other && element('p', { className: 'row-similar', textContent: `يشبه: ${collection.items.get(other).q.question} (${other})` }));
+  const tags = element('p', { className: 'row-tags' },
+    element('span', { textContent: categoryNames.get(q.category) ?? q.category }),
+    element('span', { textContent: DIFFICULTY_NAMES[q.difficulty] }),
+    element('bdi', { textContent: id }));
 
   const actions = element('div', { className: 'row-actions' });
   const action = (label, run) => {
@@ -160,7 +161,7 @@ function row(id) {
     action('حذف', () => deleteMany([id]));
   }
 
-  const item = element('li', { className: 'row' }, check, body, actions);
+  const item = element('li', { className: 'row' }, check, body, tags, actions);
   item.dataset.id = id;
   return item;
 }
@@ -297,6 +298,8 @@ function preview() {
   $('preview-answer-text').textContent = q.answer ?? 'الإجابة';
   $('preview-explanation').textContent = q.explanation ?? '';
   $('preview-source').textContent = q.source ? `المصدر: ${q.source}` : '';
+  $('preview-category').textContent = categoryNames.get(q.category) ?? '';
+  $('preview-difficulty').textContent = DIFFICULTY_NAMES[q.difficulty] ?? '';
 }
 
 function flipPreview(show) {
@@ -388,51 +391,122 @@ async function applyBulk(event) {
 
 // ---------------------------------------------------------------- Import
 
-/** Question records from a .json file or from the .json files inside a .zip. */
-async function recordsFrom(file) {
-  const texts = file.name.toLowerCase().endsWith('.zip')
-    ? await unzip(await file.arrayBuffer())
-    : { [file.name]: await file.text() };
-  const records = [];
-  for (const [path, content] of Object.entries(texts)) {
-    const data = JSON.parse(content);
-    const list = Array.isArray(data) ? data : data?.questions;
-    if (Array.isArray(list)) records.push(...list);
-    else if (!Array.isArray(data?.categories)) throw new Error(`no questions in ${path}`);
-  }
-  return records;
+const FAILURES = {
+  broken: 'الملف تالف أو ليس بالصيغة التي يدل عليها اسمه.',
+  'no-columns': 'لم أجد ورقة فيها عمودا «السؤال» و«الإجابة». نزّل النموذج وانسخ أسئلتك إليه.',
+  'no-questions': 'ليس في الملف قائمة أسئلة.',
+  'other-format': 'هذه الصيغة غير مدعومة. احفظ الملف بصيغة XLSX ثم أعد المحاولة.',
+};
+const SHOWN_FAULTS = 50;
+
+const line = (text, className = '') => element('li', { textContent: text, className });
+
+/** Where a record came from, as the person would find it in their file. */
+function placeOf({ file, sheet, row, item }) {
+  const parts = sheet ? [`صف ${n(row)}`] : [`السجل ${n(item)}`];
+  if (sheet && new Set(imported.entries.map((e) => e.at.sheet)).size > 1) parts.push(`ورقة ${sheet}`);
+  if (new Set(imported.entries.map((e) => e.at.file)).size > 1) parts.push(file);
+  return parts.join('، ');
+}
+
+function openImport() {
+  imported = null;
+  importPlan = null;
+  reading += 1;
+  $('import-result').hidden = true;
+  $('import-help').hidden = false;
+  $('import-text').value = '';
+  const current = $('filter-category').value;
+  $('import-category').value = current === 'all' ? '' : current;
+  $('import-difficulty').value = 'medium';
+  if (!$('import-dialog').open) $('import-dialog').showModal();
 }
 
 async function readImport(files) {
-  const records = [];
-  const unreadable = [];
-  for (const file of files) {
-    try {
-      for (const record of await recordsFrom(file)) records.push(record);
-    } catch {
-      unreadable.push(file.name);
-    }
-  }
+  if (!$('import-dialog').open) openImport();
+  const current = ++reading;
+  importPlan = null;
+  $('import-result').hidden = false;
+  $('import-help').hidden = true;
+  $('import-name').textContent = 'جارٍ قراءة الملف…';
+  $('import-apply').disabled = true;
+  const read = await readFiles(files, collection.categories);
+  if (current !== reading) return;
+  imported = { ...read, names: files.map((f) => f.name) };
+  planImport();
+}
+
+const existingOf = (record) => (typeof record?.id === 'string' ? collection.items.get(record.id)?.q : null);
+
+/** Works out, without saving, what importing would do. Runs again when a default changes. */
+function planImport() {
+  const { entries, failures, ignored, names } = imported;
+  const defaults = { category: $('import-category').value, difficulty: $('import-difficulty').value };
   const newId = idSource();
+  const records = entries.map(({ record }) => complete(record, existingOf(record), defaults));
   importPlan = { ...collection.planImport(records, newId), newId };
   const { add, update, same: unchanged, duplicate, invalid } = importPlan;
 
-  const line = (label, value) => element('li', {}, element('span', { textContent: label }), element('strong', { textContent: n(value) }));
+  $('import-name').textContent = entries.length ? `${names.join('، ')}: عدد الصفوف المقروءة ${n(entries.length)}` : names.join('، ');
+
+  // Ask for a category or level only when some rows leave it out.
+  const lacking = (field) => entries.filter(({ record }) => record && typeof record === 'object' && record[field] === undefined && !existingOf(record)).length;
+  const noCategory = lacking('category');
+  const noDifficulty = lacking('difficulty');
+  $('import-defaults').hidden = !noCategory && !noDifficulty;
+  $('import-category-field').hidden = !noCategory;
+  $('import-difficulty-field').hidden = !noDifficulty;
+  $('import-missing').textContent = [
+    noCategory && `صفوف بلا قسم: ${n(noCategory)}`,
+    noDifficulty && `صفوف بلا مستوى: ${n(noDifficulty)}`,
+  ].filter(Boolean).join('، ');
+
+  // Rows that only need a category are not broken: they wait for the choice.
+  const waits = ({ faults }) => faults.every((f) => f.code === 'missing' && f.field === 'category');
+  const waiting = invalid.filter(waits).length;
+  const broken = invalid.filter((e) => !waits(e));
+
+  // Empty lines are kept out of sight, so what needs attention stays on screen.
+  const count = (label, value) => element('li', { hidden: value === 0 }, element('span', { textContent: label }), element('strong', { textContent: n(value) }));
+  $('import-summary').hidden = entries.length === 0;
   $('import-summary').replaceChildren(
-    line('أسئلة جديدة', add.length),
-    line('تحديثات لأسئلة موجودة (تحل محلها)', update.length),
-    line('مطابقة دون تغيير', unchanged),
-    line('مكررة وستُتجاهل', duplicate.length),
-    line('غير صالحة وستُتجاهل', invalid.length),
+    count('أسئلة جديدة', add.length),
+    count('تحديثات لأسئلة موجودة (تحل محلها)', update.length),
+    count('مطابقة دون تغيير', unchanged),
+    count('مكررة وستُتجاهل', duplicate.length),
+    count('غير صالحة وستُتجاهل', broken.length),
+    ...(waiting ? [count('تنتظر اختيار القسم', waiting)] : []),
   );
+
+  const fault = ({ faults, position }) => {
+    const record = records[position];
+    return faults.map((f) => {
+      const told = FAULTS[f.code](f.field);
+      return f.code === 'bad-category' || f.code === 'bad-difficulty' ? `${told} (${record[f.field]})` : told;
+    }).join('، ');
+  };
   const details = [
-    ...unreadable.map((name) => `تعذّرت قراءة الملف: ${name}`),
-    ...invalid.slice(0, 5).map((e) => `السجل ${n(e.position + 1)}: ${describe(e.faults)}`),
-    ...update.slice(0, 5).map((q) => `سيُحدَّث ${q.id}: ${q.question}`),
+    ...failures.map((f) => line(`تعذّرت قراءة الملف: ${f.file}. ${FAILURES[f.reason]}`, 'errors')),
+    ...(entries.length || failures.length ? [] : [line('لم أجد أي صف فيه بيانات.', 'errors')]),
+    ...(ignored.length ? [line(`تجاهلت الأعمدة غير المعروفة: ${ignored.join('، ')}`)] : []),
+    ...broken.slice(0, SHOWN_FAULTS).map((e) => line(`${placeOf(entries[e.position].at)}: ${fault(e)}`, 'errors')),
+    ...(broken.length > SHOWN_FAULTS ? [line(`وغير ذلك: ${n(broken.length - SHOWN_FAULTS)}`)] : []),
+    ...update.slice(0, 5).map((q) => line(`سيُحدَّث ${q.id}: ${q.question}`)),
+    ...duplicate.slice(0, 5).map((q) => line(`مكرر: ${q.question}`)),
   ];
-  $('import-details').replaceChildren(...details.map((text) => element('li', { textContent: text })));
-  $('import-apply').disabled = add.length + update.length === 0;
-  $('import-dialog').showModal();
+  $('import-details').replaceChildren(...details);
+
+  $('import-sample').hidden = add.length === 0;
+  $('import-preview').replaceChildren(...add.slice(0, 3).map((q) => element('li', {},
+    element('p', { className: 'row-question', textContent: q.question }),
+    element('p', { className: 'row-answer', textContent: q.answer }),
+    element('p', { className: 'row-meta', textContent: `${categoryNames.get(q.category)}، ${DIFFICULTY_NAMES[q.difficulty]}` }))));
+
+  const total = add.length + update.length;
+  $('import-apply').disabled = total === 0;
+  let label = total ? `استورد الأسئلة (${n(total)})` : 'لا شيء لاستيراده';
+  if (waiting) label = total ? `استورد ${n(total)} واترك ${n(waiting)} بلا قسم` : 'اختر قسمًا أولًا';
+  $('import-apply').textContent = label;
 }
 
 async function applyImport() {
@@ -442,7 +516,41 @@ async function applyImport() {
   if (await commit([...add, ...update].map(collection.put), `استُوردت أسئلة: ${n(total)}`)) {
     await newId.remember();
     $('import-dialog').close();
+  } else {
+    $('import-apply').disabled = false;
   }
+}
+
+/** A file dropped anywhere on the page is an import. */
+function wireDrop() {
+  const hasFiles = (event) => event.dataTransfer?.types.includes('Files');
+  const busy = () => document.querySelector('dialog[open]:not(#import-dialog)');
+  let depth = 0;
+  const show = (on) => {
+    $('dropping').hidden = !on || $('import-dialog').open || Boolean(busy());
+    $('drop').classList.toggle('over', on);
+  };
+  addEventListener('dragenter', (event) => {
+    if (!hasFiles(event)) return;
+    depth += 1;
+    show(true);
+  });
+  addEventListener('dragleave', (event) => {
+    if (!hasFiles(event)) return;
+    depth -= 1;
+    if (depth <= 0) show(false);
+  });
+  addEventListener('dragover', (event) => {
+    if (hasFiles(event)) event.preventDefault(); // or the browser opens the file
+  });
+  addEventListener('drop', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    depth = 0;
+    show(false);
+    const files = [...event.dataTransfer.files];
+    if (files.length && !busy()) readImport(files);
+  });
 }
 
 // ---------------------------------------------------------------- Export
@@ -539,12 +647,23 @@ function wire() {
   $('preview-flip').addEventListener('click', () => flipPreview($('preview-answer').hidden));
   $('undo').addEventListener('click', undo);
 
-  $('import').addEventListener('click', () => $('import-file').click());
+  $('import').addEventListener('click', openImport);
   $('import-file').addEventListener('change', async ({ target }) => {
-    if (target.files.length) await readImport([...target.files]);
-    target.value = '';
+    const files = [...target.files];
+    target.value = ''; // so the same file can be chosen again after a fix
+    if (files.length) await readImport(files);
   });
+  $('import-read').addEventListener('click', () => {
+    const text = $('import-text').value;
+    if (text.trim()) readImport([new File([text], 'نص-ملصق.json')]);
+  });
+  for (const id of ['import-category', 'import-difficulty']) $(id).addEventListener('change', () => imported && planImport());
   $('import-apply').addEventListener('click', applyImport);
+  for (const id of ['template-page', 'template-xlsx']) {
+    $(id).addEventListener('click', () => download('hazoura-template.xlsx', templateXlsx(collection.categories)));
+  }
+  $('template-json').addEventListener('click', () => download('hazoura-example.json', new Blob([templateJson(collection.categories)], { type: 'application/json' })));
+  wireDrop();
 
   $('export').addEventListener('click', () => {
     $('export-errors').textContent = '';
@@ -572,11 +691,11 @@ function wire() {
 try {
   await load();
   floors = new Map(Object.entries((await storage.readMeta('ids')) ?? {}));
-  for (const select of [$('filter-category'), form().category, $('bulk-form').elements.category, $('export-category')]) {
+  for (const select of [$('filter-category'), form().category, $('bulk-form').elements.category, $('export-category'), $('import-category')]) {
     select.append(...[...categoryNames].map(([id, name]) => new Option(name, id)));
   }
   wire();
-  for (const id of ['add', 'import', 'export']) $(id).disabled = false;
+  for (const id of ['add', 'import', 'export', 'template-page']) $(id).disabled = false;
   await refresh();
   if (!(await storage.isAvailable())) {
     $('local').textContent = 'تخزين المتصفح معطل: ستضيع التغييرات عند إغلاق الصفحة. صدّر الملفات قبل ذلك.';
@@ -584,5 +703,6 @@ try {
   }
 } catch {
   $('total').textContent = 'تعذّر تحميل الأسئلة. تحقق من الاتصال ثم أعد تحميل الصفحة.';
+  $('rows').replaceChildren();
   $('rows').removeAttribute('aria-busy');
 }

@@ -31,7 +31,19 @@ and the browser can still delete it (clearing site data, or low disk space).
 ## Manage questions: `/admin/`
 
 Open http://localhost:4173/admin/ (or `/admin/` on the live site) to add, edit,
-delete, search, bulk edit, import (JSON or ZIP) and export.
+delete, search, bulk edit, import and export.
+
+### Import many questions
+
+Download the Excel template on the admin page, write one question per row, then
+choose استيراد or drop the file on the page. JSON, ZIP and pasted JSON work too.
+
+- Only السؤال and الإجابة are required. Blank category or level is chosen at
+  import time.
+- Column names, categories and levels may be in Arabic or English.
+- A preview shows what will be added, updated or skipped, by row number, before
+  anything is saved.
+- `.xls` and `.csv` are not read: save as `.xlsx`.
 
 **Changes there are saved only in that browser.** They show up in the cards on the
 same device at once. To publish them for everyone:
