@@ -12,7 +12,7 @@
  * VERSION is written by tools/version.mjs. Do not edit it by hand.
  */
 
-const VERSION = 'ec7c966cf9';
+const VERSION = '7b0b0cb9a4';
 const SHELL_CACHE = `hazoura-app-${VERSION}`;
 const QUESTION_CACHE = 'hazoura-questions';
 

@@ -112,9 +112,11 @@ function realStore(store) {
 
 /**
  * Runs `work` in one transaction. `work` must queue all its requests at once
- * (no waiting in between) and may return promises to read.
+ * (no waiting in between) and may return promises to read. `now` commits without
+ * waiting to hear back from the requests, so a reload or a closed tab straight
+ * after a tap does not drop the save.
  */
-async function transaction(names, mode, work) {
+async function transaction(names, mode, work, now = false) {
   const db = await database();
   if (!db) {
     return Promise.all(work(Object.fromEntries(names.map((n) => [n, memoryStore(n)]))) ?? []);
@@ -126,6 +128,7 @@ async function transaction(names, mode, work) {
     tx.onabort = () => reject(tx.error ?? new Error('transaction aborted'));
     try {
       reads = work(Object.fromEntries(names.map((n) => [n, realStore(tx.objectStore(n))]))) ?? [];
+      if (now) tx.commit?.();
     } catch (error) {
       tx.abort();
       reject(error);
@@ -134,9 +137,9 @@ async function transaction(names, mode, work) {
 }
 
 /** A write that reports failure instead of throwing. */
-async function write(names, work) {
+async function write(names, work, now) {
   try {
-    await transaction(names, 'readwrite', work);
+    await transaction(names, 'readwrite', work, now);
     return true;
   } catch {
     return false;
@@ -253,7 +256,7 @@ export async function setFavorite(id, saved) {
   const ok = await write(['favorites'], (s) => {
     if (saved) s.favorites.put({ id, savedAt: Date.now() });
     else s.favorites.delete(id);
-  });
+  }, true);
   if (ok) announce('favorites');
   return ok;
 }
